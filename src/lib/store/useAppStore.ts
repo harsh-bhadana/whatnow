@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { MediaCardProps } from "@/components/media/MediaCard";
+import type { MediaCardProps } from "@/components/media/MediaCard";
+import { detectDefaultRegion, sameMedia } from "@/lib/utils";
 
 export interface WatchHistoryItem extends MediaCardProps {
   watchedAt: number;
@@ -13,29 +14,33 @@ interface AppState {
   setAvailableTime: (time: number) => void;
   selectedMoods: string[];
   toggleMood: (mood: string) => void;
-  
-  // Persistent Data (Now loaded from User collection)
+
+  // Persistent User Data (synced from MongoDB)
   userDataLoaded: boolean;
   setUserDataLoaded: (loaded: boolean) => void;
-  
+
   watchHistory: WatchHistoryItem[];
   setWatchHistory: (history: WatchHistoryItem[]) => void;
   rateMediaStore: (item: WatchHistoryItem) => void;
-  removeFromHistory: (id: number) => void;
-  
+  removeFromHistory: (id: number, type?: string) => void;
+
   watchlist: MediaCardProps[];
   setWatchlist: (watchlist: MediaCardProps[]) => void;
   addToWatchlistStore: (item: MediaCardProps) => void;
-  removeFromWatchlistStore: (id: number) => void;
-  
+  removeFromWatchlistStore: (id: number, type?: string) => void;
 
-  
+  // Preferences
+  includeAdult: boolean;
+  setIncludeAdult: (includeAdult: boolean) => void;
+  watchRegion: string;
+  setWatchRegion: (region: string) => void;
+
   // Transition State
   selectedMedia: MediaCardProps | null;
   setSelectedMedia: (media: MediaCardProps | null) => void;
   cachedRecommendations: MediaCardProps[];
   setCachedRecommendations: (recommendations: MediaCardProps[]) => void;
-  
+
   // Advanced Filters
   mediaType: "all" | "movie" | "tv" | "anime";
   setMediaType: (type: "all" | "movie" | "tv" | "anime") => void;
@@ -51,7 +56,7 @@ export const useAppStore = create<AppState>()(
     (set) => ({
       availableTime: 120,
       setAvailableTime: (time) => set({ availableTime: time, cachedRecommendations: [] }),
-      
+
       selectedMoods: [],
       toggleMood: (mood) =>
         set((state) => ({
@@ -60,57 +65,63 @@ export const useAppStore = create<AppState>()(
             ? state.selectedMoods.filter((m) => m !== mood)
             : [...state.selectedMoods, mood],
         })),
-        
+
       userDataLoaded: false,
       setUserDataLoaded: (loaded) => set({ userDataLoaded: loaded }),
       watchHistory: [],
       setWatchHistory: (history) => set({ watchHistory: history }),
       rateMediaStore: (item) =>
         set((state) => {
-          // Check if it already exists
-          const existingIndex = state.watchHistory.findIndex((h) => h.id === item.id);
+          const existingIndex = state.watchHistory.findIndex((h) => sameMedia(h, item));
           if (existingIndex !== -1) {
-            // Update existing rating
             const newHistory = [...state.watchHistory];
-            newHistory[existingIndex] = { ...newHistory[existingIndex], userRating: item.userRating };
+            newHistory[existingIndex] = {
+              ...newHistory[existingIndex],
+              ...item,
+              userRating: item.userRating,
+              watchedAt: item.watchedAt,
+            };
             return { watchHistory: newHistory };
           }
-          // Otherwise prepend new
           return { watchHistory: [item, ...state.watchHistory] };
         }),
-      removeFromHistory: (id) =>
+      removeFromHistory: (id, type) =>
         set((state) => ({
-          watchHistory: state.watchHistory.filter((item) => item.id !== id),
+          watchHistory: state.watchHistory.filter((item) => !sameMedia(item, { id, type })),
         })),
-        
+
       watchlist: [],
       setWatchlist: (watchlist) => set({ watchlist }),
       addToWatchlistStore: (item) =>
         set((state) => {
-          if (state.watchlist.some((w) => w.id === item.id)) return state;
+          if (state.watchlist.some((w) => sameMedia(w, item))) return state;
           return { watchlist: [item, ...state.watchlist] };
         }),
-      removeFromWatchlistStore: (id) =>
+      removeFromWatchlistStore: (id, type) =>
         set((state) => ({
-          watchlist: state.watchlist.filter((item) => item.id !== id),
+          watchlist: state.watchlist.filter((item) => !sameMedia(item, { id, type })),
         })),
-        
 
-        
+      includeAdult: false,
+      setIncludeAdult: (includeAdult) => set({ includeAdult, cachedRecommendations: [] }),
+      watchRegion: detectDefaultRegion("IN"),
+      setWatchRegion: (region) => set({ watchRegion: region.toUpperCase() }),
+
       selectedMedia: null,
       setSelectedMedia: (media) => set({ selectedMedia: media }),
       cachedRecommendations: [],
       setCachedRecommendations: (recommendations) => set({ cachedRecommendations: recommendations }),
-      
+
       mediaType: "all",
       setMediaType: (type) => set({ mediaType: type, cachedRecommendations: [] }),
-      resetSession: () => set({
-        availableTime: 120,
-        selectedMoods: [],
-        cachedRecommendations: [],
-        selectedMedia: null,
-        mediaType: "all",
-      }),
+      resetSession: () =>
+        set({
+          availableTime: 120,
+          selectedMoods: [],
+          cachedRecommendations: [],
+          selectedMedia: null,
+          mediaType: "all",
+        }),
 
       activePalette: "default",
       setActivePalette: (palette) => set({ activePalette: palette }),
@@ -118,9 +129,10 @@ export const useAppStore = create<AppState>()(
     {
       name: "media-recommender-storage",
       partialize: (state) => ({
-        // We only persist session inputs. Watch history and watchlist are fetched from the server.
         availableTime: state.availableTime,
         selectedMoods: state.selectedMoods,
+        activePalette: state.activePalette,
+        watchRegion: state.watchRegion,
       }),
     }
   )
