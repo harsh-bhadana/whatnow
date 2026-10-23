@@ -3,33 +3,37 @@
 import { useOptimistic, useTransition } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bookmark, Inbox, Trash2, ThumbsUp } from "lucide-react";
-import { MediaCard } from "@/components/media/MediaCard";
-import { removeFromWatchlist, rateMedia, removeWatchedMedia } from "@/app/actions/user";
-import { MediaCardProps } from "@/components/media/MediaCard";
+import { MediaCard, type MediaCardProps } from "@/components/media/MediaCard";
+import { removeFromWatchlist, addToWatchlist, rateMedia, removeWatchedMedia } from "@/app/actions/user";
 import { useAppStore } from "@/lib/store/useAppStore";
+import { mediaKey, sameMedia, type MediaRating } from "@/lib/utils";
 
 export function WatchlistGrid({ initialWatchlist }: { initialWatchlist: MediaCardProps[] }) {
-  const { setSelectedMedia, removeFromWatchlistStore, watchHistory, rateMediaStore, removeFromHistory } = useAppStore();
+  const {
+    setSelectedMedia,
+    removeFromWatchlistStore,
+    addToWatchlistStore,
+    watchHistory,
+    rateMediaStore,
+    removeFromHistory,
+  } = useAppStore();
   const [, startTransition] = useTransition();
 
   const [optimisticWatchlist, setOptimisticWatchlist] = useOptimistic(
     initialWatchlist,
-    (state, idToRemove: number) => state.filter((item) => item.id !== idToRemove)
+    (state, target: { id: number; type?: string }) =>
+      state.filter((item) => !sameMedia(item, target))
   );
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleCardClick = (item: any) => {
-    setSelectedMedia(item);
-  };
-
-  const handleRate = async (e: React.MouseEvent, item: MediaCardProps, rating: 1 | -1) => {
+  const handleRate = async (e: React.MouseEvent, item: MediaCardProps, rating: MediaRating) => {
     e.preventDefault();
     e.stopPropagation();
-    
-    const historyItem = watchHistory.find(h => h.id === item.id);
+
+    const historyItem = watchHistory.find((h) => sameMedia(h, item));
     if (historyItem?.userRating === rating) {
-      removeFromHistory(item.id);
-      await removeWatchedMedia(item.id);
+      removeFromHistory(item.id, item.type);
+      const ok = await removeWatchedMedia(item.id, item.type);
+      if (!ok) rateMediaStore(historyItem);
     } else {
       const newItem = {
         ...item,
@@ -38,23 +42,29 @@ export function WatchlistGrid({ initialWatchlist }: { initialWatchlist: MediaCar
         userRating: rating,
       };
       rateMediaStore(newItem);
-      await rateMedia(item, rating);
+      const ok = await rateMedia(item, rating);
+      if (!ok) {
+        if (historyItem) {
+          rateMediaStore(historyItem);
+        } else {
+          removeFromHistory(item.id, item.type);
+        }
+      }
     }
   };
 
-  const handleDelete = async (e: React.MouseEvent, id: number) => {
+  const handleDelete = async (e: React.MouseEvent, item: MediaCardProps) => {
+    e.preventDefault();
     e.stopPropagation();
-    
-    // 1. Optimistic UI update
-    startTransition(() => {
-      setOptimisticWatchlist(id);
-    });
-    
-    // 2. Global Store update
-    removeFromWatchlistStore(id);
 
-    // 3. Server action
-    await removeFromWatchlist(id);
+    startTransition(() => {
+      setOptimisticWatchlist({ id: item.id, type: item.type });
+    });
+    removeFromWatchlistStore(item.id, item.type);
+    const ok = await removeFromWatchlist(item.id, item.type);
+    if (!ok) {
+      addToWatchlistStore(item);
+    }
   };
 
   return (
@@ -86,7 +96,7 @@ export function WatchlistGrid({ initialWatchlist }: { initialWatchlist: MediaCar
           </p>
         </div>
       ) : (
-        <motion.div 
+        <motion.div
           className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6 w-full"
           initial="hidden"
           animate="show"
@@ -94,37 +104,45 @@ export function WatchlistGrid({ initialWatchlist }: { initialWatchlist: MediaCar
             hidden: { opacity: 0 },
             show: {
               opacity: 1,
-              transition: { staggerChildren: 0.05 }
-            }
+              transition: { staggerChildren: 0.04 },
+            },
           }}
         >
           <AnimatePresence>
             {optimisticWatchlist.map((item, index) => {
-              const historyItem = watchHistory.find(h => h.id === item.id);
-              const userRating = historyItem?.userRating || 0;
-              
+              const historyItem = watchHistory.find((h) => sameMedia(h, item));
+              const isLiked = historyItem?.userRating === 1 || historyItem?.userRating === 2;
+
               return (
-              <motion.div
-                key={item.id}
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: index * 0.05 }}
-              >
-                <MediaCard 
-                  {...item}
-                  href={`/media/${item.type}/${item.id}`} 
-                  onClick={() => handleCardClick(item)}
+                <motion.div
+                  key={mediaKey(item)}
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{ delay: Math.min(index * 0.03, 0.25) }}
+                >
+                  <MediaCard
+                    {...item}
+                    href={`/media/${item.type}/${item.id}`}
+                    onClick={() => setSelectedMedia(item)}
                     actionButtons={
                       <div className="flex w-full items-center justify-center gap-3">
-                        <button 
+                        <button
                           onClick={(e) => handleRate(e, item, 1)}
-                          className={`flex items-center justify-center p-3 rounded-full hover:brightness-110 hover:scale-110 transition-all shadow-[var(--shadow-m3-elevation-2)] ${userRating === 1 ? 'bg-[var(--color-m3-primary)] text-[var(--color-m3-on-primary)]' : 'bg-[var(--color-m3-surface-variant)] text-[var(--color-m3-on-surface-variant)]'}`}
+                          aria-label={`Like ${item.title}`}
+                          aria-pressed={isLiked}
+                          className={`flex items-center justify-center p-3 rounded-full hover:brightness-110 hover:scale-110 transition-all shadow-[var(--shadow-m3-elevation-2)] ${
+                            isLiked
+                              ? "bg-[var(--color-m3-primary)] text-[var(--color-m3-on-primary)]"
+                              : "bg-[var(--color-m3-surface-variant)] text-[var(--color-m3-on-surface-variant)]"
+                          }`}
                           title="Like"
                         >
-                          <ThumbsUp className={`w-4 h-4 ${userRating === 1 ? 'fill-current' : ''}`} />
+                          <ThumbsUp className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} />
                         </button>
-                        <button 
-                          onClick={(e) => handleDelete(e, item.id)}
+                        <button
+                          onClick={(e) => handleDelete(e, item)}
+                          aria-label={`Remove ${item.title} from watchlist`}
                           className="flex items-center justify-center p-3 bg-[var(--color-m3-error)] text-[var(--color-m3-on-error)] rounded-full hover:brightness-110 hover:scale-110 transition-all shadow-[var(--shadow-m3-elevation-2)]"
                           title="Remove"
                         >
@@ -134,7 +152,8 @@ export function WatchlistGrid({ initialWatchlist }: { initialWatchlist: MediaCar
                     }
                   />
                 </motion.div>
-              )})}
+              );
+            })}
           </AnimatePresence>
         </motion.div>
       )}
