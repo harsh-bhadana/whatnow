@@ -5,7 +5,7 @@ import { useAppStore } from "@/lib/store/useAppStore";
 import { getUserData } from "@/app/actions/user";
 
 export function StoreInitializer() {
-  const { setUserDataLoaded, setWatchHistory, setWatchlist } = useAppStore();
+  const { setUserDataLoaded, setWatchHistory, setWatchlist, setIncludeAdult } = useAppStore();
 
   useEffect(() => {
     async function loadUserData() {
@@ -14,7 +14,7 @@ export function StoreInitializer() {
         if (data) {
           setWatchHistory(data.watchHistory || []);
           setWatchlist(data.watchlist || []);
-          // In the future we can also store the adult settings in the store if needed
+          setIncludeAdult(Boolean(data.settings?.includeAdult));
         }
       } catch (e) {
         console.error("Failed to fetch user data for store:", e);
@@ -24,7 +24,7 @@ export function StoreInitializer() {
     }
 
     loadUserData();
-  }, [setUserDataLoaded, setWatchHistory, setWatchlist]);
+  }, [setUserDataLoaded, setWatchHistory, setWatchlist, setIncludeAdult]);
 
   return null;
 }
