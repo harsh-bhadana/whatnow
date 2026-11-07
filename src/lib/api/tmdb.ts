@@ -571,5 +571,5 @@ export async function fetchMediaDetailsBulk(
   });
 
   const results = await Promise.all(fetchPromises);
-  return results.filter((item): item is MediaCardProps => item !== null);
+  return results.filter((item): item is NonNullable<typeof item> => item !== null);
 }
