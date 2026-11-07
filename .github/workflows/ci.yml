@@ -35,7 +35,7 @@ jobs:
           SKIP_ENV_VALIDATION: '1'
         
       - name: Run tests
-        run: echo "No tests configured yet"
+        run: npm test
         
   docker-build:
     needs: build-and-test
