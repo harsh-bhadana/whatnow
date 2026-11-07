@@ -4,7 +4,7 @@ import { useOptimistic, useTransition } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bookmark, Inbox, Trash2, ThumbsUp } from "lucide-react";
 import { MediaCard, type MediaCardProps } from "@/components/media/MediaCard";
-import { removeFromWatchlist, addToWatchlist, rateMedia, removeWatchedMedia } from "@/app/actions/user";
+import { removeFromWatchlist, rateMedia, removeWatchedMedia } from "@/app/actions/user";
 import { useAppStore } from "@/lib/store/useAppStore";
 import { mediaKey, sameMedia, type MediaRating } from "@/lib/utils";
 
