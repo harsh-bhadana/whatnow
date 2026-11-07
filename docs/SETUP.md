@@ -1,27 +1,30 @@
 # Setup Documentation
 
 ## Prerequisites
-- Node.js (v20+)
+- Node.js (v22+ LTS)
 - MongoDB instance (local or Atlas)
 
 ## Installation
 1. Clone the repository.
-2. Run `npm install` to install dependencies.
+2. Run `npm ci` to install dependencies.
 
 ## Environment Variables
-Create a `.env.local` file in the root directory. You can use the provided `.env.dev` as a template.
+Copy `.env.example` to `.env.local` and fill in the values:
 
-Required variables typically include:
+### Required
 - `MONGODB_URI`: Connection string for your MongoDB database.
-- `AUTH_SECRET`: Secret key for NextAuth.js (generate using `npx auth secret` or `openssl rand -base64 32`).
-- `GEMINI_API_KEY`: API key for Google's Gemini SDK, used to generate AI-driven media recommendations. You can get one from [Google AI Studio](https://aistudio.google.com/).
+- `TMDB_API_KEY`: Server-side API key from [TMDB](https://www.themoviedb.org/settings/api).
+- `AUTH_SECRET`: Secret key for Auth.js / NextAuth.js v5 (generate with `npx auth secret`).
+- `GOOGLE_CLIENT_ID`: Google OAuth client ID.
+- `GOOGLE_CLIENT_SECRET`: Google OAuth client secret.
 
-## Database Seeding
-To populate the database with initial mock data (if applicable), you can run the seed script:
-```bash
-node seed.js
-```
-Make sure your `MONGODB_URI` is correctly set in your environment before running the seed script.
+### Optional / Recommended
+- `MONGODB_DB_NAME`: Database name (defaults to `whatNow`).
+- `AUTH_URL`: Canonical app URL (e.g., `http://localhost:3000` locally).
+- `GEMINI_API_KEY`: API key from [Google AI Studio](https://aistudio.google.com/) for AI scoring and benchmark rotation.
+- `GEMINI_MODEL`: Gemini model override (defaults to `gemini-3.6-flash`).
+- `CRON_SECRET`: Required bearer token for `GET /api/cron/rotate-benchmarks` (endpoint fails closed with `503` if unset).
+- `SKIP_ENV_VALIDATION`: Set to `1` only during CI builds without runtime secrets.
 
 ## Running the App
 Start the development server:
@@ -33,4 +36,6 @@ npm run dev
 - `npm run dev`: Starts the Next.js development server.
 - `npm run build`: Builds the application for production.
 - `npm run start`: Starts the production server.
-- `npm run lint`: Runs ESLint to check for code quality issues.
+- `npm run lint`: Runs ESLint checks.
+- `npm run typecheck`: Runs TypeScript type checking (`tsc --noEmit`).
+- `npm test`: Runs Vitest unit tests.
