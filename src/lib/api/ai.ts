@@ -4,8 +4,10 @@ import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { env } from "@/env";
-import { MediaCardProps } from "@/components/media/MediaCard";
+import type { MediaCardProps } from "@/components/media/MediaCard";
 import { TMDB_GENRE_MAP } from "@/lib/constants";
+import { fallbackScoreAndRank } from "@/lib/ranking";
+import { truncateCleverTag } from "@/lib/utils";
 
 const ai = env.GEMINI_API_KEY
   ? new GoogleGenAI({ apiKey: env.GEMINI_API_KEY })
@@ -27,17 +29,12 @@ const inputSchema = z.object({
   likedTitles: z.array(z.string().max(120)).max(200),
   dislikedTitles: z.array(z.string().max(120)).max(200),
   mediaType: z.enum(["all", "movie", "tv", "anime"]),
+  likedGenres: z.array(z.number().int()).max(20).optional(),
+  dislikedGenres: z.array(z.number().int()).max(20).optional(),
 });
 
 function sanitizePromptText(value: string, maxLen: number): string {
   return value.replace(/[\r\n\t]+/g, " ").trim().slice(0, maxLen);
-}
-
-function truncateCleverTag(raw: string): string {
-  const cleaned = raw.trim().replace(/\s+/g, " ");
-  if (!cleaned) return "";
-  const words = cleaned.split(" ");
-  return words.length > 5 ? words.slice(0, 5).join(" ") : cleaned;
 }
 
 export async function scoreAndRank(
@@ -45,32 +42,49 @@ export async function scoreAndRank(
   moods: string[],
   likedTitles: string[],
   dislikedTitles: string[],
-  mediaType: "all" | "movie" | "tv" | "anime"
+  mediaType: "all" | "movie" | "tv" | "anime",
+  likedGenres: number[] = [],
+  dislikedGenres: number[] = []
 ): Promise<Array<MediaCardProps>> {
   const session = await auth();
   if (!session?.user?.id) {
     return candidates.map((c) => ({ ...c, reason: "" }));
   }
 
+  if (candidates.length === 0) return [];
+
+  const limitedCandidates = candidates.slice(0, MAX_CANDIDATES);
   const parsedInput = inputSchema.safeParse({
     moods,
     likedTitles,
     dislikedTitles,
     mediaType,
+    likedGenres,
+    dislikedGenres,
   });
 
-  if (!parsedInput.success || !ai || candidates.length === 0) {
-    return candidates.map((c) => ({ ...c, reason: "" }));
+  if (!parsedInput.success) {
+    return fallbackScoreAndRank(limitedCandidates, [], likedGenres, dislikedGenres);
   }
 
   const safeMoods = parsedInput.data.moods.map((m) => sanitizePromptText(m, 40));
+  const safeLikedGenres = parsedInput.data.likedGenres ?? [];
+  const safeDislikedGenres = parsedInput.data.dislikedGenres ?? [];
+
+  const runFallback = () =>
+    fallbackScoreAndRank(limitedCandidates, safeMoods, safeLikedGenres, safeDislikedGenres);
+
+  // Use deterministic fallback when Gemini is not configured
+  if (!ai) {
+    return runFallback();
+  }
+
   const safeLiked = parsedInput.data.likedTitles
     .slice(0, MAX_HISTORY_TITLES)
     .map((t) => sanitizePromptText(t, 100));
   const safeDisliked = parsedInput.data.dislikedTitles
     .slice(0, MAX_HISTORY_TITLES)
     .map((t) => sanitizePromptText(t, 100));
-  const limitedCandidates = candidates.slice(0, MAX_CANDIDATES);
 
   const candidatesJson = limitedCandidates.map((c) => ({
     id: c.id,
@@ -136,36 +150,37 @@ Output a JSON array of objects with 'id' (number), 'score' (number), and 'clever
       },
     });
 
-    if (insightResponse.text) {
-      const parsed = insightArraySchema.safeParse(JSON.parse(insightResponse.text));
-      if (!parsed.success) {
-        console.error("Invalid Gemini insight response schema:", parsed.error.flatten());
-        return limitedCandidates.map((c) => ({ ...c, reason: "" }));
-      }
-
-      const insightMap = new Map<number, { score: number; cleverTag: string }>();
-      parsed.data.forEach((item) => {
-        insightMap.set(item.id, {
-          score: Math.round(item.score),
-          cleverTag: item.cleverTag,
-        });
-      });
-
-      return limitedCandidates
-        .map((c) => {
-          const insight = insightMap.get(c.id);
-          return {
-            ...c,
-            matchScore: insight?.score ?? 5,
-            reason: truncateCleverTag(insight?.cleverTag ?? ""),
-          };
-        })
-        .filter((c) => (c.matchScore ?? 0) >= 5)
-        .sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
+    if (!insightResponse.text) {
+      return runFallback();
     }
-  } catch (e) {
-    console.error("Insight generation failed:", e);
-  }
 
-  return limitedCandidates.map((c) => ({ ...c, reason: "" }));
+    const parsed = insightArraySchema.safeParse(JSON.parse(insightResponse.text));
+    if (!parsed.success) {
+      console.error("Invalid Gemini insight response schema:", parsed.error.flatten());
+      return runFallback();
+    }
+
+    const insightMap = new Map<number, { score: number; cleverTag: string }>();
+    parsed.data.forEach((item) => {
+      insightMap.set(item.id, {
+        score: Math.round(item.score),
+        cleverTag: item.cleverTag,
+      });
+    });
+
+    return limitedCandidates
+      .map((c) => {
+        const insight = insightMap.get(c.id);
+        return {
+          ...c,
+          matchScore: insight?.score ?? 5,
+          reason: truncateCleverTag(insight?.cleverTag ?? ""),
+        };
+      })
+      .filter((c) => (c.matchScore ?? 0) >= 5)
+      .sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
+  } catch (e) {
+    console.error("Gemini unavailable, using deterministic fallback ranker:", e);
+    return runFallback();
+  }
 }
