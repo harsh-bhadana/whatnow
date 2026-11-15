@@ -191,7 +191,9 @@ export default function Recommendations() {
                 selectedMoods,
                 freshProfile.likedTitles,
                 freshProfile.dislikedTitles,
-                mediaType
+                mediaType,
+                freshProfile.likedGenres,
+                freshProfile.dislikedGenres
               );
               const top12 = rescored.slice(0, 12);
               setResults(top12);
@@ -278,7 +280,9 @@ export default function Recommendations() {
             selectedMoods,
             tasteProfile.likedTitles,
             tasteProfile.dislikedTitles,
-            mediaType
+            mediaType,
+            tasteProfile.likedGenres,
+            tasteProfile.dislikedGenres
           );
         } catch (error) {
           console.error("AI scoring failed:", error);
@@ -459,7 +463,9 @@ export default function Recommendations() {
             selectedMoods,
             tasteProfile.likedTitles,
             tasteProfile.dislikedTitles,
-            mediaType
+            mediaType,
+            tasteProfile.likedGenres,
+            tasteProfile.dislikedGenres
           );
         } catch (error) {
           console.error("AI scoring failed:", error);
