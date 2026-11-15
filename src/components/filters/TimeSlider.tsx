@@ -105,6 +105,8 @@ export function TimeSlider({ value, onChange, min = 15, max = 240, step = 15 }: 
           max={max}
           step={step}
           value={value}
+          aria-label="Available watch time in minutes"
+          aria-valuetext={`${formatTime(value)} — ${getTimeSuggestion(value)}`}
           onChange={(e) => onChange(Number(e.target.value))}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />

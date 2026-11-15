@@ -29,7 +29,12 @@ export default function Error({
           Something went wrong!
         </h2>
         <p className="text-[var(--color-m3-on-surface-variant)]">
-          {error.message || "We couldn't load your recommendations. Please try again."}
+          We couldn&apos;t load this page right now. Please try again.
+          {error.digest && (
+            <span className="block mt-2 text-xs text-[var(--color-m3-outline)]">
+              Reference: {error.digest}
+            </span>
+          )}
         </p>
       </div>
 

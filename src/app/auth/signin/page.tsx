@@ -50,16 +50,12 @@ async function SignInInner() {
 export default function SignInPage() {
   return (
     <div className="flex-1 relative flex items-center justify-center p-6 md:p-12 overflow-hidden">
-      {/* Cinematic Background Image */}
-      <div className="absolute inset-0 z-0 bg-black">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img 
-          src="/hero-collage.png" 
-          alt="Entertainment Collage"
-          className="w-full h-full object-cover scale-105 blur-[6px]"
-        />
-        {/* 25% dark overlay filter */}
-        <div className="absolute inset-0 bg-black/25" />
+      {/* Atmospheric CSS Backdrop (matches Discover aesthetic) */}
+      <div className="absolute inset-0 z-0 overflow-hidden bg-[var(--color-m3-background)] pointer-events-none" aria-hidden="true">
+        <div className="absolute -top-24 -left-24 w-[28rem] h-[28rem] rounded-full bg-[var(--color-m3-primary-container)] opacity-55 blur-[100px]" />
+        <div className="absolute -bottom-24 -right-24 w-[32rem] h-[32rem] rounded-full bg-[var(--color-m3-secondary-container)] opacity-55 blur-[110px]" />
+        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[26rem] h-[26rem] rounded-full bg-[var(--color-m3-tertiary-container)] opacity-40 blur-[100px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,transparent_0%,rgba(0,0,0,0.35)_100%)]" />
       </div>
 
       <div className="relative z-10 w-full max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-12 lg:gap-24">
