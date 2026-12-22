@@ -1,33 +1,37 @@
-import { MongoClient } from "mongodb";
+import { Db, MongoClient } from "mongodb";
+import { env } from "@/env";
 
-if (!process.env.MONGODB_URI) {
-  console.warn('Invalid/Missing environment variable: "MONGODB_URI"');
-}
+const globalWithMongo = globalThis as typeof globalThis & {
+  _mongoClientPromise?: Promise<MongoClient>;
+};
 
-const uri = process.env.MONGODB_URI || "mongodb://localhost:27017";
-const options = {};
-
-let client;
-let clientPromise: Promise<MongoClient>;
-
-if (process.env.NODE_ENV === "development") {
-  // In development mode, use a global variable so that the value
-  // is preserved across module reloads caused by HMR (Hot Module Replacement).
-  const globalWithMongo = global as typeof globalThis & {
-    _mongoClientPromise?: Promise<MongoClient>;
-  };
+function getClientPromise(): Promise<MongoClient> {
+  if (!env.MONGODB_URI) {
+    throw new Error('Missing environment variable: "MONGODB_URI"');
+  }
 
   if (!globalWithMongo._mongoClientPromise) {
-    client = new MongoClient(uri, options);
+    const client = new MongoClient(env.MONGODB_URI);
     globalWithMongo._mongoClientPromise = client.connect();
   }
-  clientPromise = globalWithMongo._mongoClientPromise;
-} else {
-  // In production mode, it's best to not use a global variable.
-  client = new MongoClient(uri, options);
-  clientPromise = client.connect();
+
+  return globalWithMongo._mongoClientPromise;
 }
 
-// Export a module-scoped MongoClient promise. By doing this in a
-// separate module, the client can be shared across functions.
+export const DB_NAME = env.MONGODB_DB_NAME;
+
+export async function getDb(): Promise<Db> {
+  const client = await getClientPromise();
+  return client.db(DB_NAME);
+}
+
+// Keep default export as a lazy proxy-compatible promise getter for MongoDBAdapter.
+// Note: MongoDBAdapter resolves the promise on first DB call, not at module import time.
+const clientPromise: Promise<MongoClient> = process.env.MONGODB_URI
+  ? getClientPromise()
+  : (new Promise<never>(() => {
+      // Intentionally unresolved during build-time module evaluation without MONGODB_URI.
+    }) as Promise<MongoClient>);
+
 export default clientPromise;
+
