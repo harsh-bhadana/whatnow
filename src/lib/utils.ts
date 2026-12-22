@@ -1,9 +1,78 @@
-import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
-import { WatchHistoryItem } from "@/lib/store/useAppStore"
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+import type { WatchHistoryItem } from "@/lib/store/useAppStore";
+
+export type MediaType = "movie" | "tv" | "anime";
+
+/**
+ * Clean 5-state user intent rating scale (backward-compatible with legacy 0.5 clicks):
+ * - 2    = Loved (strong positive)
+ * - 1    = Liked (positive)
+ * - 0    = Seen / Neutral (excluded from future recs, neutral taste signal)
+ * - -0.5 = Not Tonight / Snooze (skip for now, never poisons taste profile)
+ * - -1   = Disliked (negative taste signal)
+ */
+export type MediaRating = 2 | 1 | 0 | -0.5 | -1;
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+  return twMerge(clsx(inputs));
+}
+
+export function getBaseMediaType(type?: string): "movie" | "tv" {
+  return type === "tv" || type === "anime" ? "tv" : "movie";
+}
+
+/**
+ * Composite key preventing TMDB movie vs TV numeric ID collisions.
+ */
+export function mediaKey(item: { id: number; type?: string }): string {
+  return `${getBaseMediaType(item.type)}:${item.id}`;
+}
+
+export function sameMedia(
+  a: { id: number; type?: string },
+  b: { id: number; type?: string }
+): boolean {
+  if (a.id !== b.id) return false;
+  if (!a.type || !b.type) return true;
+  return getBaseMediaType(a.type) === getBaseMediaType(b.type);
+}
+
+/**
+ * Unbiased Fisher-Yates shuffle returning a new array.
+ */
+export function shuffle<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * Truncates AI clever tags to a strict 5-word maximum.
+ */
+export function truncateCleverTag(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  const words = cleaned.split(" ");
+  return words.length > 5 ? words.slice(0, 5).join(" ") : cleaned;
+}
+
+/**
+ * Detects a 2-letter ISO region code from browser locale, falling back to "IN".
+ */
+export function detectDefaultRegion(fallback: string = "IN"): string {
+  if (typeof navigator === "undefined") return fallback;
+  const candidates = [...(navigator.languages || []), navigator.language].filter(Boolean);
+  for (const locale of candidates) {
+    const match = locale.match(/[-_]([A-Za-z]{2})$/);
+    if (match?.[1]) {
+      return match[1].toUpperCase();
+    }
+  }
+  return fallback;
 }
 
 export interface TasteProfile {
@@ -14,24 +83,26 @@ export interface TasteProfile {
 }
 
 export function buildTasteProfile(watchHistory: WatchHistoryItem[]): TasteProfile {
-  const genreCounts: { [id: number]: number } = {};
-  const dislikedGenreCounts: { [id: number]: number } = {};
+  const genreCounts: Record<number, number> = {};
+  const dislikedGenreCounts: Record<number, number> = {};
   const likedTitles: string[] = [];
   const dislikedTitles: string[] = [];
 
   watchHistory.forEach((item) => {
-    if (item.userRating === 1 || item.userRating === 0.5) {
+    const rating = item.userRating;
+    if (rating === 2 || rating === 1) {
       if (item.title) likedTitles.push(item.title);
-      const weight = item.userRating === 1 ? 1 : 0.5;
+      const weight = rating === 2 ? 2 : 1;
       item.genreIds?.forEach((id) => {
         genreCounts[id] = (genreCounts[id] || 0) + weight;
       });
-    } else if (item.userRating === -1) {
+    } else if (rating === -1) {
       if (item.title) dislikedTitles.push(item.title);
       item.genreIds?.forEach((id) => {
         dislikedGenreCounts[id] = (dislikedGenreCounts[id] || 0) + 1;
       });
     }
+    // 0 (Seen/Neutral), -0.5 (Not Tonight/Snooze), and legacy 0.5 (click) do not skew taste profile.
   });
 
   const likedGenres = Object.entries(genreCounts)
@@ -48,6 +119,6 @@ export function buildTasteProfile(watchHistory: WatchHistoryItem[]): TasteProfil
     likedGenres,
     dislikedGenres,
     likedTitles,
-    dislikedTitles
+    dislikedTitles,
   };
 }

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Roboto, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
@@ -17,6 +17,10 @@ const plusJakarta = Plus_Jakarta_Sans({
 export const metadata: Metadata = {
   title: "WhatNow?",
   description: "Find your next favorite movie, show, or anime.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#381E72",
 };
 
 import { ViewTransitions } from 'next-view-transitions';

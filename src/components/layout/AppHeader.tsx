@@ -8,8 +8,9 @@ import { SearchBar } from "../search/SearchBar";
 import { ThemeCustomizer } from "../theme/ThemeCustomizer";
 import { motion, AnimatePresence } from "framer-motion";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function AppHeader({ session, children }: { session: any, children: React.ReactNode }) {
+import type { Session } from "next-auth";
+
+export function AppHeader({ session, children }: { session: Session | null; children: React.ReactNode }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [mobileSearchQuery, setMobileSearchQuery] = useState("");
@@ -124,6 +125,8 @@ export function AppHeader({ session, children }: { session: any, children: React
         <nav className="flex gap-2 sm:gap-4 items-center shrink-0">
           <button 
             onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)} 
+            aria-label={isMobileSearchOpen ? "Close search" : "Open search"}
+            aria-expanded={isMobileSearchOpen}
             className="sm:hidden p-2 text-[var(--color-m3-on-surface-variant)] hover:text-[var(--color-m3-primary)] transition-colors rounded-full hover:bg-[var(--color-m3-surface-variant)]"
           >
             {isMobileSearchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
@@ -155,7 +158,10 @@ export function AppHeader({ session, children }: { session: any, children: React
             <div className="relative" ref={menuRef}>
               <button 
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
-                className="flex items-center gap-2 border-l border-[var(--color-m3-outline)]/20 pl-2 sm:pl-4 ml-1 sm:ml-2 focus:outline-none rounded-full transition-transform hover:scale-105"
+                aria-label="Open account menu"
+                aria-expanded={isMenuOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 border-l border-[var(--color-m3-outline)]/20 pl-2 sm:pl-4 ml-1 sm:ml-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-m3-primary)] rounded-full transition-transform hover:scale-105"
               >
                 {session.user.image ? (
                    
@@ -228,7 +234,7 @@ export function AppHeader({ session, children }: { session: any, children: React
                             <img src="/icon.svg" alt="WhatNow?" className="w-8 h-8" />
                             WhatNow?
                           </span>
-                          <button onClick={closeMenu} className="p-2 -mr-2 text-[var(--color-m3-on-surface-variant)] hover:bg-[var(--color-m3-surface-variant)] rounded-full transition-colors">
+                          <button onClick={closeMenu} aria-label="Close menu" className="p-2 -mr-2 text-[var(--color-m3-on-surface-variant)] hover:bg-[var(--color-m3-surface-variant)] rounded-full transition-colors">
                             <X className="w-6 h-6" />
                           </button>
                         </motion.div>
