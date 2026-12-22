@@ -18,7 +18,7 @@ function getClientPromise(): Promise<MongoClient> {
   return globalWithMongo._mongoClientPromise;
 }
 
-export const DB_NAME = env.MONGODB_DB_NAME;
+export const DB_NAME = env.MONGODB_DB_NAME || "whatNow";
 
 export async function getDb(): Promise<Db> {
   const client = await getClientPromise();
