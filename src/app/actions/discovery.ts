@@ -1,101 +1,147 @@
 "use server";
 
-import clientPromise from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
+import { z } from "zod";
 import { auth } from "@/auth";
-import { WatchHistoryItem } from "@/lib/store/useAppStore";
+import { getDb } from "@/lib/mongodb";
+import type { WatchHistoryItem } from "@/lib/store/useAppStore";
+import { mediaKey } from "@/lib/utils";
 
-export async function getCollaborativeRecommendations(limit: number = 5): Promise<{ id: number, type: "movie" | "tv" | "anime" }[]> {
+const limitSchema = z.number().int().min(1).max(20).catch(5);
+
+export async function getCollaborativeRecommendations(
+  limit: number = 5
+): Promise<{ id: number; type: "movie" | "tv" }[]> {
   try {
     const session = await auth();
-    if (!session?.user?.id) return [];
+    const rawUserId = session?.user?.id;
+    if (!rawUserId || !ObjectId.isValid(rawUserId)) return [];
 
-    const client = await clientPromise;
-    const db = client.db("whatNow");
-    
-    const currentUser = await db.collection("users").findOne({ _id: new ObjectId(session.user.id) });
-    if (!currentUser || !currentUser.watchHistory) return [];
+    const safeLimit = limitSchema.parse(limit);
+    const currentUserId = new ObjectId(rawUserId);
+    const db = await getDb();
 
-    // Extract current user's likes
-    const userLikes = currentUser.watchHistory
-      .filter((h: WatchHistoryItem) => h.userRating === 1)
-      .map((h: WatchHistoryItem) => h.id);
-      
-    // Exclude everything the user has already rated/seen
-    const userSeenIds = new Set(currentUser.watchHistory.map((h: WatchHistoryItem) => h.id));
+    const currentUser = await db.collection("users").findOne({ _id: currentUserId });
+    const history = (currentUser?.watchHistory || []) as WatchHistoryItem[];
+    if (history.length === 0) return [];
 
-    if (userLikes.length === 0) return [];
+    const userLikeKeys = new Set<string>();
+    const userDislikeKeys = new Set<string>();
+    const userSeenKeys = new Set<string>();
+    const userLikeIds = new Set<number>();
 
-    // Aggregation pipeline to find similar users and their likes
-    const pipeline = [
-      // 1. Match other users who have liked at least one of the same items
-      { 
-        $match: { 
-          _id: { $ne: new ObjectId(session.user.id) },
-          "watchHistory": { 
-            $elemMatch: { 
-              id: { $in: userLikes },
-              userRating: 1 
-            } 
-          }
-        } 
-      },
-      // 2. Unwind their history to inspect individual items
-      { $unwind: "$watchHistory" },
-      // 3. Keep only items they liked, that the current user HAS NOT seen
-      { 
-        $match: { 
-          "watchHistory.userRating": 1,
-          "watchHistory.id": { $nin: Array.from(userSeenIds) }
+    for (const item of history) {
+      const key = mediaKey(item);
+      if (item.userRating === 2 || item.userRating === 1) {
+        userLikeKeys.add(key);
+        userLikeIds.add(item.id);
+        userSeenKeys.add(key);
+      } else if (item.userRating === -1) {
+        userDislikeKeys.add(key);
+        userSeenKeys.add(key);
+      } else if (item.userRating === 0 || item.userRating === -0.5) {
+        userSeenKeys.add(key);
+      }
+    }
+
+    if (userLikeKeys.size === 0) return [];
+
+    // Fetch candidate neighbors who liked at least one overlapping title
+    const neighbors = await db
+      .collection("users")
+      .find(
+        {
+          _id: { $ne: currentUserId },
+          watchHistory: {
+            $elemMatch: {
+              id: { $in: Array.from(userLikeIds) },
+              userRating: { $in: [1, 2] },
+            },
+          },
+        },
+        { projection: { watchHistory: 1 } }
+      )
+      .limit(100)
+      .toArray();
+
+    // Score neighbors by weighted taste similarity (overlapping likes minus conflicting dislikes)
+    const candidateScores = new Map<string, { id: number; type: "movie" | "tv"; score: number }>();
+
+    for (const neighbor of neighbors) {
+      const nHistory = (neighbor.watchHistory || []) as WatchHistoryItem[];
+      let similarity = 0;
+
+      for (const item of nHistory) {
+        const key = mediaKey(item);
+        const isPos = item.userRating === 2 || item.userRating === 1;
+        const isNeg = item.userRating === -1;
+
+        if (isPos && userLikeKeys.has(key)) {
+          similarity += item.userRating === 2 ? 2 : 1;
+        } else if (isNeg && userDislikeKeys.has(key)) {
+          similarity += 1;
+        } else if ((isPos && userDislikeKeys.has(key)) || (isNeg && userLikeKeys.has(key))) {
+          similarity -= 1.5;
         }
-      },
-      // 4. Group by the media ID to count how many similar users liked it
-      {
-        $group: {
-          _id: "$watchHistory.id",
-          count: { $sum: 1 },
-          type: { $first: "$watchHistory.type" }
+      }
+
+      if (similarity <= 0) continue;
+
+      for (const item of nHistory) {
+        const key = mediaKey(item);
+        if (userSeenKeys.has(key)) continue;
+        if (item.userRating !== 1 && item.userRating !== 2) continue;
+
+        const baseType: "movie" | "tv" =
+          item.type === "tv" || item.type === "anime" ? "tv" : "movie";
+        const weight = similarity * (item.userRating === 2 ? 1.5 : 1);
+        const existing = candidateScores.get(key);
+        if (existing) {
+          existing.score += weight;
+        } else {
+          candidateScores.set(key, { id: item.id, type: baseType, score: weight });
         }
-      },
-      // 5. Sort by popularity among similar users
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      { $sort: { count: -1 } as any },
-      // 6. Limit the results
-      { $limit: limit }
-    ];
+      }
+    }
 
-    const results = await db.collection("users").aggregate(pipeline).toArray();
-
-    return results.map(r => ({
-      id: r._id,
-      type: r.type || "movie"
-    }));
+    return Array.from(candidateScores.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, safeLimit)
+      .map(({ id, type }) => ({ id, type }));
   } catch (error) {
     console.error("Failed to get collaborative recommendations:", error);
     return [];
   }
 }
 
-export async function getActiveBenchmarks(): Promise<{ id: number, type: "movie" | "tv" }[]> {
+export async function getActiveBenchmarks(): Promise<{ id: number; type: "movie" | "tv" }[]> {
   try {
-    const client = await clientPromise;
-    // Note: checking "whatnow" (lowercase N) because the cron job used lowercase. 
-    // Wait, the cron job uses "whatnow" but the users collection uses "whatNow".
-    // I should probably use "whatNow" to be consistent with users collection.
-    // Let me fix this mismatch by using whatNow.
-    const db = client.db("whatNow");
+    const db = await getDb();
     const collection = db.collection("benchmark_sets");
 
     const latest = await collection.findOne({}, { sort: { createdAt: -1 } });
-    if (latest && latest.items && Array.isArray(latest.items)) {
-      return latest.items;
+    if (latest && Array.isArray(latest.items) && latest.items.length > 0) {
+      return latest.items
+        .filter(
+          (item: unknown): item is { id: number; type: "movie" | "tv" | "anime" } =>
+            typeof item === "object" &&
+            item !== null &&
+            typeof (item as { id?: unknown }).id === "number" &&
+            ((item as { type?: unknown }).type === "movie" ||
+              (item as { type?: unknown }).type === "tv" ||
+              (item as { type?: unknown }).type === "anime")
+        )
+        .map((item) => ({
+          id: item.id,
+          type: item.type === "movie" ? "movie" : "tv",
+        }));
     }
-    
-    // Fallback static list if cron hasn't run yet
+
+    // Fallback static list if benchmark cron hasn't run yet (correct TMDB movie/tv types)
     return [
       { id: 27205, type: "movie" }, // Inception
       { id: 238, type: "movie" }, // The Godfather
-      { id: 129, type: "anime" }, // Spirited Away (using movie as TMDB expects, but our type handles anime)
+      { id: 129, type: "movie" }, // Spirited Away
       { id: 603, type: "movie" }, // The Matrix
       { id: 496243, type: "movie" }, // Parasite
       { id: 155, type: "movie" }, // The Dark Knight
@@ -106,9 +152,9 @@ export async function getActiveBenchmarks(): Promise<{ id: number, type: "movie"
       { id: 1396, type: "tv" }, // Breaking Bad
       { id: 1399, type: "tv" }, // Game of Thrones
       { id: 2316, type: "tv" }, // The Office
-      { id: 246, type: "anime" }, // Avatar (using tv)
+      { id: 246, type: "tv" }, // Avatar: The Last Airbender
       { id: 67070, type: "tv" }, // Fleabag
-    ] as { id: number, type: "movie" | "tv" }[];
+    ];
   } catch (error) {
     console.error("Failed to get active benchmarks:", error);
     return [];
