@@ -1,11 +1,13 @@
 "use server";
 
-import clientPromise from "@/lib/mongodb";
 import { ObjectId, Document } from "mongodb";
-import { MediaCardProps } from "@/components/media/MediaCard";
-import { WatchHistoryItem } from "@/lib/store/useAppStore";
-import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { auth } from "@/auth";
+import { getDb } from "@/lib/mongodb";
+import type { MediaCardProps } from "@/components/media/MediaCard";
+import type { WatchHistoryItem } from "@/lib/store/useAppStore";
+import { getBaseMediaType, type MediaRating } from "@/lib/utils";
 
 export type UserData = {
   watchHistory: WatchHistoryItem[];
@@ -15,88 +17,155 @@ export type UserData = {
   };
 };
 
+const mediaTypeSchema = z.enum(["movie", "tv", "anime"]);
+const ratingSchema = z.union([
+  z.literal(2),
+  z.literal(1),
+  z.literal(0),
+  z.literal(-0.5),
+  z.literal(-1),
+]);
+
+const mediaSchema = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(300),
+  imageUrl: z.string().max(1000).default(""),
+  rating: z.number().finite().min(0).max(10).default(0),
+  type: mediaTypeSchema,
+  runtime: z.number().finite().positive().max(1000).optional(),
+  genreIds: z.array(z.number().int()).max(20).optional(),
+  overview: z.string().max(4000).optional(),
+  reason: z.string().max(200).optional(),
+  matchScore: z.number().finite().min(0).max(10).optional(),
+  shape: z.string().max(40).optional(),
+  isNewRelease: z.boolean().optional(),
+  isNewSeason: z.boolean().optional(),
+  streamingProvider: z.string().max(120).optional(),
+});
+
+async function getAuthenticatedUserId(): Promise<ObjectId | null> {
+  const session = await auth();
+  const rawId = session?.user?.id;
+  if (!rawId || !ObjectId.isValid(rawId)) return null;
+  return new ObjectId(rawId);
+}
+
+function getPullCondition(mediaId: number, mediaType?: "movie" | "tv" | "anime"): Document {
+  if (!mediaType) return { id: mediaId };
+  const baseType = getBaseMediaType(mediaType);
+  if (baseType === "tv") {
+    return {
+      id: mediaId,
+      $or: [{ type: { $in: ["tv", "anime"] } }, { type: { $exists: false } }],
+    };
+  }
+  return {
+    id: mediaId,
+    $or: [{ type: "movie" }, { type: { $exists: false } }],
+  };
+}
+
 export async function getUserData(): Promise<UserData | null> {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return null;
+    const userId = await getAuthenticatedUserId();
+    if (!userId) return null;
 
-    const client = await clientPromise;
-    const db = client.db("whatNow");
-    
-    // session.user.id is the string representation of the MongoDB ObjectId
-    const user = await db.collection("users").findOne({ _id: new ObjectId(session.user.id) });
-    
+    const db = await getDb();
+    const user = await db.collection("users").findOne({ _id: userId });
     if (!user) return null;
 
     return {
-      watchHistory: user.watchHistory || [],
-      watchlist: user.watchlist || [],
-      settings: user.settings || { includeAdult: false }
+      watchHistory: (user.watchHistory || []) as WatchHistoryItem[],
+      watchlist: (user.watchlist || []) as MediaCardProps[],
+      settings: user.settings || { includeAdult: false },
     };
   } catch (e) {
-    console.error("Failed to fetch user data", e);
+    console.error("Failed to fetch user data:", e);
     return null;
   }
 }
 
-export async function rateMedia(media: MediaCardProps, rating: 1 | -1 | 0.5): Promise<boolean> {
+export async function rateMedia(media: MediaCardProps, rating: MediaRating): Promise<boolean> {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return false;
+    const userId = await getAuthenticatedUserId();
+    if (!userId) return false;
 
-    const client = await clientPromise;
-    const db = client.db("whatNow");
-    
+    const parsedMedia = mediaSchema.safeParse(media);
+    const parsedRating = ratingSchema.safeParse(rating);
+    if (!parsedMedia.success || !parsedRating.success) {
+      return false;
+    }
+
+    const db = await getDb();
+    const baseType = getBaseMediaType(parsedMedia.data.type);
     const historyItem: WatchHistoryItem = {
-      ...media,
+      ...parsedMedia.data,
       watchedAt: Date.now(),
-      userRating: rating
+      userRating: parsedRating.data,
     };
-    
-    // Use an aggregation pipeline with an update, or just try to update the array element first.
-    // If we update the element, it will only succeed if the element exists.
-    // Actually, in MongoDB it's easiest to pull it first and then push it, or use $set with array filters.
-    // Let's do a pull then push to ensure it is at the front and has the new rating, 
-    // OR we can just check if it exists in a separate query, but to be safe and update `watchedAt` + `userRating`:
-    await db.collection("users").updateOne(
-      { _id: new ObjectId(session.user.id) },
-      { $pull: { watchHistory: { id: media.id } } as Document }
+
+    // Single atomic aggregation-pipeline update: remove existing matching item and prepend updated one
+    const matchingTypes = baseType === "tv" ? ["tv", "anime"] : ["movie"];
+    const result = await db.collection("users").updateOne(
+      { _id: userId },
+      [
+        {
+          $set: {
+            watchHistory: {
+              $concatArrays: [
+                [historyItem],
+                {
+                  $filter: {
+                    input: { $ifNull: ["$watchHistory", []] },
+                    as: "item",
+                    cond: {
+                      $not: {
+                        $and: [
+                          { $eq: ["$$item.id", historyItem.id] },
+                          {
+                            $or: [
+                              { $in: ["$$item.type", matchingTypes] },
+                              { $eq: [{ $type: "$$item.type" }, "missing"] },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ]
     );
 
-    await db.collection("users").updateOne(
-      { _id: new ObjectId(session.user.id) },
-      { 
-        // @ts-expect-error - MongoDB types are tricky with nested arrays
-        $push: { 
-          watchHistory: {
-            $each: [historyItem],
-            $position: 0
-          }
-        } 
-      }
-    );
-    
     revalidatePath("/history");
-    return true;
+    return result.matchedCount > 0;
   } catch (e) {
-    console.error("Failed to rate media", e);
+    console.error("Failed to rate media:", e);
     return false;
   }
 }
 
-export async function removeWatchedMedia(mediaId: number): Promise<boolean> {
+export async function removeWatchedMedia(
+  mediaId: number,
+  mediaType?: "movie" | "tv" | "anime"
+): Promise<boolean> {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return false;
+    const userId = await getAuthenticatedUserId();
+    if (!userId) return false;
 
-    const client = await clientPromise;
-    const db = client.db("whatNow");
-    
+    const parsedId = z.number().int().positive().safeParse(mediaId);
+    const parsedType = mediaType ? mediaTypeSchema.safeParse(mediaType) : null;
+    if (!parsedId.success || (parsedType && !parsedType.success)) return false;
+
+    const db = await getDb();
     const result = await db.collection("users").updateOne(
-      { _id: new ObjectId(session.user.id) },
-      { $pull: { watchHistory: { id: mediaId } } as Document }
+      { _id: userId },
+      { $pull: { watchHistory: getPullCondition(parsedId.data, parsedType?.data) } as Document }
     );
-    
+
     revalidatePath("/history");
     return result.modifiedCount > 0;
   } catch (error) {
@@ -107,38 +176,77 @@ export async function removeWatchedMedia(mediaId: number): Promise<boolean> {
 
 export async function addToWatchlist(media: MediaCardProps): Promise<boolean> {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return false;
+    const userId = await getAuthenticatedUserId();
+    if (!userId) return false;
 
-    const client = await clientPromise;
-    const db = client.db("whatNow");
-    
+    const parsedMedia = mediaSchema.safeParse(media);
+    if (!parsedMedia.success) return false;
+
+    const db = await getDb();
+    const baseType = getBaseMediaType(parsedMedia.data.type);
+    const matchingTypes = baseType === "tv" ? ["tv", "anime"] : ["movie"];
+
+    // Idempotent atomic update: prepend only if not already in watchlist
     const result = await db.collection("users").updateOne(
-      { _id: new ObjectId(session.user.id) },
-      { $push: { watchlist: media } as Document }
+      { _id: userId },
+      [
+        {
+          $set: {
+            watchlist: {
+              $concatArrays: [
+                [parsedMedia.data],
+                {
+                  $filter: {
+                    input: { $ifNull: ["$watchlist", []] },
+                    as: "item",
+                    cond: {
+                      $not: {
+                        $and: [
+                          { $eq: ["$$item.id", parsedMedia.data.id] },
+                          {
+                            $or: [
+                              { $in: ["$$item.type", matchingTypes] },
+                              { $eq: [{ $type: "$$item.type" }, "missing"] },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ]
     );
-    
+
     revalidatePath("/watchlist");
-    return result.modifiedCount > 0;
+    return result.matchedCount > 0;
   } catch (error) {
     console.error("Failed to add to watchlist:", error);
     return false;
   }
 }
 
-export async function removeFromWatchlist(mediaId: number): Promise<boolean> {
+export async function removeFromWatchlist(
+  mediaId: number,
+  mediaType?: "movie" | "tv" | "anime"
+): Promise<boolean> {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return false;
+    const userId = await getAuthenticatedUserId();
+    if (!userId) return false;
 
-    const client = await clientPromise;
-    const db = client.db("whatNow");
-    
+    const parsedId = z.number().int().positive().safeParse(mediaId);
+    const parsedType = mediaType ? mediaTypeSchema.safeParse(mediaType) : null;
+    if (!parsedId.success || (parsedType && !parsedType.success)) return false;
+
+    const db = await getDb();
     const result = await db.collection("users").updateOne(
-      { _id: new ObjectId(session.user.id) },
-      { $pull: { watchlist: { id: mediaId } } as Document }
+      { _id: userId },
+      { $pull: { watchlist: getPullCondition(parsedId.data, parsedType?.data) } as Document }
     );
-    
+
     revalidatePath("/watchlist");
     return result.modifiedCount > 0;
   } catch (error) {
@@ -146,4 +254,3 @@ export async function removeFromWatchlist(mediaId: number): Promise<boolean> {
     return false;
   }
 }
-
