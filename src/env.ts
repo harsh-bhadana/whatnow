@@ -18,7 +18,7 @@ export const env = createEnv({
   runtimeEnv: {
     MONGODB_URI: process.env.MONGODB_URI,
     MONGODB_DB_NAME: process.env.MONGODB_DB_NAME,
-    TMDB_API_KEY: process.env.TMDB_API_KEY,
+    TMDB_API_KEY: process.env.NEXT_PUBLIC_TMDB_API_KEY ?? process.env.TMDB_API_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     GEMINI_MODEL: process.env.GEMINI_MODEL,
     AUTH_SECRET: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
