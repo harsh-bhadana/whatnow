@@ -61,6 +61,37 @@ export function truncateCleverTag(raw: string): string {
 }
 
 /**
+ * Builds a same-origin proxied TMDB image URL so posters/logos load even where
+ * image.tmdb.org is blocked or throttled by ISPs.
+ */
+export function tmdbImageUrl(
+  path: string | null | undefined,
+  size: "w45" | "w185" | "w500" | "original" = "w500"
+): string {
+  if (!path) return "";
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `/api/image?size=${size}&path=${encodeURIComponent(normalizedPath)}`;
+}
+
+/**
+ * Rewrites legacy direct image.tmdb.org URLs (e.g. stored in MongoDB) to /api/image.
+ */
+export function normalizeImageUrl(
+  url: string | null | undefined,
+  overrideSize?: "w45" | "w185" | "w500" | "original"
+): string {
+  if (!url) return "";
+  const match = url.match(
+    /^https?:\/\/image\.tmdb\.org\/t\/p\/(w45|w92|w154|w185|w342|w500|w780|original)(\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp))$/i
+  );
+  if (match) {
+    const size = overrideSize ?? match[1];
+    return `/api/image?size=${size}&path=${encodeURIComponent(match[2])}`;
+  }
+  return url;
+}
+
+/**
  * Detects a 2-letter ISO region code from browser locale, falling back to "IN".
  */
 export function detectDefaultRegion(fallback: string = "IN"): string {
