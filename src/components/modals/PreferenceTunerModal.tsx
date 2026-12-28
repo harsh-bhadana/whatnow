@@ -18,7 +18,7 @@ import { getActiveBenchmarks } from "@/app/actions/discovery";
 import { useAppStore } from "@/lib/store/useAppStore";
 import { rateMedia } from "@/app/actions/user";
 import { TMDB_GENRE_MAP } from "@/lib/constants";
-import { cn, mediaKey, shuffle, type MediaRating } from "@/lib/utils";
+import { cn, mediaKey, normalizeImageUrl, shuffle, type MediaRating } from "@/lib/utils";
 
 interface PreferenceTunerModalProps {
   isOpen: boolean;
@@ -287,7 +287,7 @@ export function PreferenceTunerModal({
                         {currentItem.imageUrl ? (
                           /* eslint-disable-next-line @next/next/no-img-element */
                           <img
-                            src={currentItem.imageUrl}
+                            src={normalizeImageUrl(currentItem.imageUrl)}
                             alt={currentItem.title}
                             className="w-full h-full object-cover"
                           />

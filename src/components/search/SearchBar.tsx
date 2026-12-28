@@ -7,7 +7,7 @@ import { searchMedia } from "@/lib/api/tmdb";
 import type { MediaCardProps } from "../media/MediaCard";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAppStore } from "@/lib/store/useAppStore";
-import { mediaKey } from "@/lib/utils";
+import { mediaKey, normalizeImageUrl } from "@/lib/utils";
 
 export function SearchBar() {
   const [query, setQuery] = useState("");
@@ -134,7 +134,7 @@ export function SearchBar() {
                       {item.imageUrl ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
-                          src={item.imageUrl}
+                          src={normalizeImageUrl(item.imageUrl)}
                           alt={item.title}
                           className="w-8 h-12 object-cover rounded-md shrink-0 border border-[var(--color-m3-outline)]/20"
                         />
