@@ -45,10 +45,6 @@ interface AppState {
   mediaType: "all" | "movie" | "tv" | "anime";
   setMediaType: (type: "all" | "movie" | "tv" | "anime") => void;
   resetSession: () => void;
-
-  // Theming
-  activePalette: string;
-  setActivePalette: (palette: string) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -123,15 +119,12 @@ export const useAppStore = create<AppState>()(
           mediaType: "all",
         }),
 
-      activePalette: "default",
-      setActivePalette: (palette) => set({ activePalette: palette }),
     }),
     {
       name: "media-recommender-storage",
       partialize: (state) => ({
         availableTime: state.availableTime,
         selectedMoods: state.selectedMoods,
-        activePalette: state.activePalette,
         watchRegion: state.watchRegion,
       }),
     }
