@@ -25,7 +25,7 @@ import {
 import type { MediaCardProps } from "@/components/media/MediaCard";
 import { WatchProviders } from "@/components/media/WatchProviders";
 import { TMDB_GENRE_MAP } from "@/lib/constants";
-import { sameMedia, type MediaRating, type MediaType } from "@/lib/utils";
+import { normalizeImageUrl, sameMedia, tmdbImageUrl, type MediaRating, type MediaType } from "@/lib/utils";
 
 interface PageProps {
   params: Promise<{ type: string; id: string }>;
@@ -70,9 +70,7 @@ export default function MediaDetailPage({ params }: PageProps) {
         id: numericId,
         type: routeType,
         title: details?.title || details?.name || "Loading...",
-        imageUrl: details?.poster_path
-          ? `https://image.tmdb.org/t/p/w500${details.poster_path}`
-          : "",
+        imageUrl: tmdbImageUrl(details?.poster_path, "w500"),
         rating: details?.vote_average || 0,
         runtime: details?.runtime ?? details?.episode_run_time?.[0],
       }
@@ -84,9 +82,7 @@ export default function MediaDetailPage({ params }: PageProps) {
           id: numericId,
           type: routeType,
           title: details.title || details.name || "",
-          imageUrl: details.poster_path
-            ? `https://image.tmdb.org/t/p/w500${details.poster_path}`
-            : "",
+          imageUrl: tmdbImageUrl(details.poster_path, "w500"),
           rating: details.vote_average || 0,
           runtime: details.runtime ?? details.episode_run_time?.[0],
           genreIds: details.genres?.map((g) => g.id),
@@ -207,13 +203,18 @@ export default function MediaDetailPage({ params }: PageProps) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               style={{ viewTransitionName: `card-image-${mediaContext.type}-${mediaContext.id}` }}
-              src={mediaContext.imageUrl}
+              src={normalizeImageUrl(mediaContext.imageUrl, "w500")}
               alt={mediaContext.title}
               className="w-full h-full object-cover absolute inset-0 z-0"
             />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={mediaContext.imageUrl.replace("/w500/", "/original/")}
+              src={
+                normalizeImageUrl(mediaContext.imageUrl, "original").replace(
+                  "size=w500",
+                  "size=original"
+                )
+              }
               alt=""
               aria-hidden="true"
               className="w-full h-full object-cover absolute inset-0 z-10 transition-opacity duration-700 ease-in-out"
@@ -250,7 +251,7 @@ export default function MediaDetailPage({ params }: PageProps) {
           {mediaContext.imageUrl && (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
-              src={mediaContext.imageUrl}
+              src={normalizeImageUrl(mediaContext.imageUrl, "w500")}
               alt=""
               aria-hidden="true"
               className="w-full h-full object-cover opacity-10 scale-125 blur-3xl saturate-200"
@@ -422,7 +423,7 @@ export default function MediaDetailPage({ params }: PageProps) {
                       {c.profile_path ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
-                          src={`https://image.tmdb.org/t/p/w185${c.profile_path}`}
+                          src={tmdbImageUrl(c.profile_path, "w185")}
                           alt={c.name}
                           loading="lazy"
                           className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover mb-3 shadow-lg border-2 border-[var(--color-m3-surface-container)]"

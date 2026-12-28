@@ -5,9 +5,9 @@ import { auth } from "@/auth";
 import { env } from "@/env";
 import { MediaCardProps } from "@/components/media/MediaCard";
 import { MOOD_TO_TMDB_GENRE, MOOD_PRIMARY_GENRES, MOOD_TO_TMDB_KEYWORDS } from "@/lib/constants";
+import { tmdbImageUrl } from "@/lib/utils";
 
 const BASE_URL = "https://api.themoviedb.org/3";
-const IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500";
 const FETCH_TIMEOUT_MS = 8000;
 
 export interface TmdbGenre {
@@ -339,7 +339,7 @@ export async function fetchRecommendations(
         id: item.id,
         title: item.title || item.name || "Untitled",
         overview: item.overview || "",
-        imageUrl: item.poster_path ? `${IMAGE_BASE_URL}${item.poster_path}` : "",
+        imageUrl: tmdbImageUrl(item.poster_path, "w500"),
         rating: item.vote_average || 0,
         type: itemType,
         genreIds: item.genre_ids || [],
@@ -404,7 +404,7 @@ export async function checkNewSeasons(tvIds: number[]): Promise<MediaCardProps[]
           id: data.id,
           title: data.name,
           overview: data.overview || "",
-          imageUrl: data.poster_path ? `${IMAGE_BASE_URL}${data.poster_path}` : "",
+          imageUrl: tmdbImageUrl(data.poster_path, "w500"),
           rating: data.vote_average || 0,
           type: "tv" as const,
           genreIds: data.genres?.map((g) => g.id) || [],
@@ -474,7 +474,7 @@ export async function searchMedia(
       return {
         id: item.id,
         title: item.title || item.name || "Untitled",
-        imageUrl: item.poster_path ? `${IMAGE_BASE_URL}${item.poster_path}` : "",
+        imageUrl: tmdbImageUrl(item.poster_path, "w500"),
         rating: item.vote_average || 0,
         type: itemType,
         genreIds: item.genre_ids || [],
@@ -522,7 +522,7 @@ export async function fetchTrendingMedia(
       return {
         id: item.id,
         title: item.title || item.name || "Untitled",
-        imageUrl: item.poster_path ? `${IMAGE_BASE_URL}${item.poster_path}` : "",
+        imageUrl: tmdbImageUrl(item.poster_path, "w500"),
         rating: item.vote_average || 0,
         type: itemType,
         genreIds: item.genre_ids || [],
@@ -560,7 +560,7 @@ export async function fetchMediaDetailsBulk(
     return {
       id: data.id,
       title: data.title || data.name || "Untitled",
-      imageUrl: data.poster_path ? `${IMAGE_BASE_URL}${data.poster_path}` : "",
+      imageUrl: tmdbImageUrl(data.poster_path, "w500"),
       rating: data.vote_average || 0,
       type: itemType,
       genreIds,
