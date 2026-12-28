@@ -3,6 +3,7 @@
 import React from "react";
 import { ExternalLink } from "lucide-react";
 import { useAppStore } from "@/lib/store/useAppStore";
+import { tmdbImageUrl } from "@/lib/utils";
 
 export interface Provider {
   provider_id: number;
@@ -83,7 +84,7 @@ export function WatchProviders({ providers }: WatchProvidersProps) {
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`https://image.tmdb.org/t/p/w45${provider.logo_path}`}
+                src={tmdbImageUrl(provider.logo_path, "w45")}
                 alt={provider.provider_name}
                 width={32}
                 height={32}

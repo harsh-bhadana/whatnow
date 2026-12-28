@@ -2,7 +2,7 @@
 
 import { Star, Sparkles } from "lucide-react";
 import { Link } from "next-view-transitions";
-import { cn } from "@/lib/utils";
+import { cn, normalizeImageUrl } from "@/lib/utils";
 
 export interface MediaCardProps {
   id: number;
@@ -75,9 +75,8 @@ export function MediaCard({
         {imageUrl ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={imageUrl}
+            src={normalizeImageUrl(imageUrl)}
             alt={title}
-            loading="lazy"
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
           />
         ) : (
